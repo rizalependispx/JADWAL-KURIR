@@ -1,0 +1,372 @@
+# Creating a Flask project folder, files, and zipping them for user download.
+import os, json, zipfile, textwrap, pathlib
+
+base = "/mnt/data/kurir_app"
+os.makedirs(base, exist_ok=True)
+os.makedirs(os.path.join(base, "templates"), exist_ok=True)
+os.makedirs(os.path.join(base, "static"), exist_ok=True)
+
+# requirements.txt
+requirements = "flask\nflask_sqlalchemy\n"
+with open(os.path.join(base, "requirements.txt"), "w") as f:
+    f.write(requirements)
+
+# app.py
+app_py = r'''from flask import Flask, render_template, request, redirect, url_for, session, jsonify
+from flask_sqlalchemy import SQLAlchemy
+import os, json
+
+app = Flask(__name__)
+app.secret_key = 'rahasia123'
+app.config['SQLALCHEMY_DATABASE_URI'] = 'sqlite:///kurir.db'
+app.config['SQLALCHEMY_TRACK_MODIFICATIONS'] = False
+db = SQLAlchemy(app)
+
+class Kurir(db.Model):
+    id = db.Column(db.Integer, primary_key=True)
+    nama = db.Column(db.String(200), nullable=False)
+    zona = db.Column(db.String(100), nullable=False)
+    # status could be managed per-date; for simplicity we keep default 'Masuk'
+    status = db.Column(db.String(20), default='Masuk')
+
+DATA_JSON = 'kurir_data.json'
+
+@app.route('/')
+def index():
+    kurir_list = Kurir.query.order_by(Kurir.zona, Kurir.nama).all()
+    return render_template('index.html', kurir_list=kurir_list)
+
+@app.route('/admin-login', methods=['GET', 'POST'])
+def admin_login():
+    error = None
+    if request.method == 'POST':
+        username = request.form.get('username','').strip()
+        password = request.form.get('password','')
+        if username == '013579' and password == 'admin123':
+            session['admin'] = True
+            return redirect(url_for('admin_panel'))
+        else:
+            error = 'Username / password salah'
+    return render_template('admin_login.html', error=error)
+
+@app.route('/admin', methods=['GET'])
+def admin_panel():
+    if not session.get('admin'):
+        return redirect(url_for('admin_login'))
+    kurir_list = Kurir.query.order_by(Kurir.zona, Kurir.nama).all()
+    zones = ["BARAT","BULKY","INDUK","INDUK/SEKURAU SEKERAT","PT KIN","SEKURAU SEKERAT","SELATAN","TEPIAN","TIMUR"]
+    return render_template('admin_panel.html', kurir_list=kurir_list, zones=zones)
+
+@app.route('/api/kurir', methods=['GET'])
+def api_kurir():
+    kurir_list = Kurir.query.order_by(Kurir.zona, Kurir.nama).all()
+    return jsonify([{'id':k.id,'nama':k.nama,'zona':k.zona,'status':k.status} for k in kurir_list])
+
+@app.route('/api/kurir', methods=['POST'])
+def api_add_kurir():
+    if not session.get('admin'):
+        return jsonify({'error':'unauthorized'}), 401
+    data = request.get_json() or {}
+    nama = data.get('nama','').strip()
+    zona = data.get('zona','').strip()
+    if not nama or not zona:
+        return jsonify({'error':'missing'}), 400
+    k = Kurir(nama=nama, zona=zona)
+    db.session.add(k)
+    db.session.commit()
+    return jsonify({'id':k.id})
+
+@app.route('/api/kurir/<int:kid>', methods=['PUT'])
+def api_update_kurir(kid):
+    if not session.get('admin'):
+        return jsonify({'error':'unauthorized'}), 401
+    k = Kurir.query.get_or_404(kid)
+    data = request.get_json() or {}
+    if 'nama' in data:
+        k.nama = data['nama'].strip()
+    if 'zona' in data:
+        k.zona = data['zona'].strip()
+    if 'status' in data:
+        k.status = data['status'].strip()
+    db.session.commit()
+    return jsonify({'ok':True})
+
+@app.route('/api/kurir/<int:kid>', methods=['DELETE'])
+def api_delete_kurir(kid):
+    if not session.get('admin'):
+        return jsonify({'error':'unauthorized'}), 401
+    k = Kurir.query.get_or_404(kid)
+    db.session.delete(k)
+    db.session.commit()
+    return jsonify({'ok':True})
+
+@app.route('/logout')
+def logout():
+    session.pop('admin', None)
+    return redirect(url_for('index'))
+
+def init_db():
+    if not os.path.exists('kurir.db'):
+        db.create_all()
+        # load from JSON
+        if os.path.exists(DATA_JSON):
+            with open(DATA_JSON, 'r', encoding='utf-8') as f:
+                data = json.load(f)
+            for item in data:
+                k = Kurir(nama=item['nama'], zona=item['zona'])
+                db.session.add(k)
+            db.session.commit()
+
+if __name__ == '__main__':
+    init_db()
+    app.run(debug=True, host='0.0.0.0', port=5000)
+'''
+with open(os.path.join(base, "app.py"), "w") as f:
+    f.write(app_py)
+
+# kurir_data.json (from user's provided list)
+kurir_list = [
+{"nama":"DEDE FAJAR TRAZANA","zona":"BARAT"},
+{"nama":"ERAS TANDILLING","zona":"BARAT"},
+{"nama":"EVIANTI TIMANG PARANDUK","zona":"BARAT"},
+{"nama":"MELIANA","zona":"BARAT"},
+{"nama":"MUSTARI","zona":"BARAT"},
+{"nama":"NUUR AKMAL","zona":"BARAT"},
+{"nama":"RIKA YANI BR HUTAGOL","zona":"BARAT"},
+{"nama":"SOFY ZLAYKHA","zona":"BARAT"},
+{"nama":"MUCHTAR A","zona":"BARAT"},
+{"nama":"MELSI AMBALABI","zona":"BULKY"},
+{"nama":"HERLINA FEBRIANTI TODING","zona":"BULKY"},
+{"nama":"SUGIANTO","zona":"INDUK"},
+{"nama":"JUMIATI","zona":"INDUK"},
+{"nama":"MARADONA HUT AGAOL","zona":"INDUK"},
+{"nama":"SITTY NURHAYO","zona":"INDUK"},
+{"nama":"RIAN PRIMA ROSIDAH","zona":"INDUK"},
+{"nama":"RIBUT PAINO","zona":"INDUK"},
+{"nama":"ERI NANDO","zona":"INDUK"},
+{"nama":"TOMI SISWANTO","zona":"INDUK"},
+{"nama":"YOHANES BILIGREHEM","zona":"INDUK"},
+{"nama":"YULIANTY SIMATUPANG","zona":"INDUK"},
+{"nama":"NAFTALI TALLU BALI","zona":"INDUK"},
+{"nama":"NAFTALI TALLU BALI","zona":"INDUK/SEKURAU SEKERAT"},
+{"nama":"NATASYA GLORY SIAGIAN","zona":"PT KIN"},
+{"nama":"MUH ARIS","zona":"PT KIN"},
+{"nama":"ADRIANA","zona":"PT KIN"},
+{"nama":"NOVRI TULEN","zona":"PT KIN"},
+{"nama":"AGUSTINA MANGALIK","zona":"SEKURAU SEKERAT"},
+{"nama":"KHUSNUL KHATIMAH","zona":"SEKURAU SEKERAT"},
+{"nama":"MR. IFRANSYAH","zona":"SEKURAU SEKERAT"},
+{"nama":"SALMAWATI","zona":"SELATAN"},
+{"nama":"RAYSHA RISIKIA","zona":"SELATAN"},
+{"nama":"ANDI LUKMAN AGUS ISMAN","zona":"TEPIAN"},
+{"nama":"BAYU KURNIAWAN","zona":"TEPIAN"},
+{"nama":"ANNISA AGHATA","zona":"TEPIAN"},
+{"nama":"ELISA NUR RISKIYANI","zona":"TEPIAN"},
+{"nama":"NAZWATH NABILAH","zona":"TEPIAN"},
+{"nama":"WITONO","zona":"TEPIAN"},
+{"nama":"HENDRA YATNA","zona":"TIMUR"},
+{"nama":"MUHAMMAD FAJRI FAUZI","zona":"TIMUR"},
+{"nama":"MUHAMMAD KAMALURROFIQ","zona":"TIMUR"},
+{"nama":"TITO SUSANTO","zona":"TIMUR"},
+{"nama":"YOWAS B","zona":"TIMUR"}
+]
+with open(os.path.join(base, "kurir_data.json"), "w", encoding="utf-8") as f:
+    json.dump(kurir_list, f, ensure_ascii=False, indent=2)
+
+# templates/index.html
+index_html = '''<!DOCTYPE html>
+<html lang="id">
+<head>
+<meta charset="utf-8">
+<title>Daftar Kurir - DW</title>
+<link rel="stylesheet" href="/static/style.css">
+</head>
+<body>
+  <header class="topbar"><h1>📦 Daftar Kurir - DW</h1></header>
+  <main class="container">
+    <div class="table-wrap">
+      <table id="kurirTable">
+        <thead><tr><th>Nama</th><th>Zona</th><th>Status</th></tr></thead>
+        <tbody>
+        {% for k in kurir_list %}
+          <tr>
+            <td>{{ k.nama }}</td>
+            <td>{{ k.zona }}</td>
+            <td><span class="status status-masuk">MASUK</span></td>
+          </tr>
+        {% endfor %}
+        </tbody>
+      </table>
+    </div>
+    <div class="center">
+      <a class="btn" href="/admin-login">🔑 Admin Login</a>
+    </div>
+  </main>
+</body>
+</html>'''
+with open(os.path.join(base, "templates", "index.html"), "w", encoding="utf-8") as f:
+    f.write(index_html)
+
+# templates/admin_login.html
+admin_login_html = '''<!DOCTYPE html>
+<html lang="id">
+<head>
+<meta charset="utf-8">
+<title>Admin Login</title>
+<link rel="stylesheet" href="/static/style.css">
+</head>
+<body>
+  <header class="topbar"><h1>🔑 Admin Login</h1></header>
+  <main class="container center">
+    {% if error %}
+      <div class="error">{{ error }}</div>
+    {% endif %}
+    <form method="post">
+      <input type="text" name="username" placeholder="Username" required><br>
+      <input type="password" name="password" placeholder="Password" required><br>
+      <button class="btn" type="submit">Login</button>
+    </form>
+    <p><a href="/">Kembali ke DW</a></p>
+  </main>
+</body>
+</html>'''
+with open(os.path.join(base, "templates", "admin_login.html"), "w", encoding="utf-8") as f:
+    f.write(admin_login_html)
+
+# templates/admin_panel.html
+admin_panel_html = '''<!DOCTYPE html>
+<html lang="id">
+<head>
+<meta charset="utf-8">
+<title>Admin Panel</title>
+<link rel="stylesheet" href="/static/style.css">
+</head>
+<body>
+  <header class="topbar"><h1>📋 Admin Panel</h1></header>
+  <main class="container">
+    <section>
+      <h2>Tambah Kurir</h2>
+      <form id="addForm">
+        <input type="text" id="nama" name="nama" placeholder="Nama Kurir" required>
+        <select id="zona" name="zona" required>
+          <option>BARAT</option>
+          <option>BULKY</option>
+          <option>INDUK</option>
+          <option>INDUK/SEKURAU SEKERAT</option>
+          <option>PT KIN</option>
+          <option>SEKURAU SEKERAT</option>
+          <option>SELATAN</option>
+          <option>TEPIAN</option>
+          <option>TIMUR</option>
+        </select>
+        <button class="btn" type="submit">Tambah</button>
+      </form>
+    </section>
+
+    <section>
+      <h2>Daftar Kurir</h2>
+      <div class="table-wrap">
+        <table id="adminTable">
+          <thead><tr><th>Nama</th><th>Zona</th><th>Aksi</th></tr></thead>
+          <tbody>
+            {% for k in kurir_list %}
+            <tr data-id="{{ k.id }}">
+              <td>{{ k.nama }}</td>
+              <td>{{ k.zona }}</td>
+              <td>
+                <button class="btn-delete" onclick="deleteKurir({{ k.id }})">Hapus</button>
+              </td>
+            </tr>
+            {% endfor %}
+          </tbody>
+        </table>
+      </div>
+    </section>
+
+    <div class="center">
+      <a class="btn" href="/logout">Logout</a>
+      <a class="btn" href="/">Lihat DW</a>
+    </div>
+  </main>
+
+<script>
+document.getElementById('addForm').addEventListener('submit', function(e){
+  e.preventDefault();
+  const nama = document.getElementById('nama').value.trim();
+  const zona = document.getElementById('zona').value;
+  if(!nama) return alert('Isi nama');
+  fetch('/api/kurir', {
+    method:'POST',
+    headers:{'Content-Type':'application/json'},
+    body: JSON.stringify({nama,zona})
+  }).then(r=>r.json()).then(res=>{
+    if(res.id){
+      location.reload();
+    } else {
+      alert('Gagal menambah');
+    }
+  });
+});
+
+function deleteKurir(id){
+  if(!confirm('Hapus kurir ini?')) return;
+  fetch('/api/kurir/'+id, {method:'DELETE'}).then(r=>r.json()).then(res=>{
+    location.reload();
+  });
+}
+</script>
+
+</body>
+</html>'''
+with open(os.path.join(base, "templates", "admin_panel.html"), "w", encoding="utf-8") as f:
+    f.write(admin_panel_html)
+
+# static/style.css
+style_css = '''body { font-family: Arial, sans-serif; background:#eaf4ff; margin:0; color:#222; }
+.topbar { background:#0b63a5; color:white; padding:18px 10px; text-align:center; }
+.container { width:90%; max-width:1100px; margin:20px auto; }
+.table-wrap { overflow-x:auto; }
+table { width:100%; border-collapse:collapse; background:white; box-shadow:0 2px 6px rgba(0,0,0,0.08); }
+th, td { padding:12px 10px; border-bottom:1px solid #eee; text-align:left; }
+th { background:#0b63a5; color:white; }
+.status { padding:6px 10px; border-radius:6px; color:white; font-weight:bold; display:inline-block; }
+.status-masuk { background:#27ae60; }
+.status-off { background:#e74c3c; }
+.btn { display:inline-block; padding:8px 14px; background:#0b63a5; color:white; text-decoration:none; border-radius:6px; }
+.btn-delete { background:#e74c3c; color:white; padding:6px 10px; border:none; cursor:pointer; border-radius:6px; }
+.center { text-align:center; margin-top:18px; }
+.error { color:#e74c3c; font-weight:bold; margin-bottom:10px; }
+input[type=text], select, input[type=password] { padding:8px 10px; width:100%; max-width:400px; margin:8px 0; box-sizing:border-box; }
+form { margin-bottom:18px; }'''
+with open(os.path.join(base, "static", "style.css"), "w", encoding="utf-8") as f:
+    f.write(style_css)
+
+# README
+readme = textwrap.dedent("""\
+    Kurir App (Flask)
+    -----------------
+    Cara jalan:
+    1. Install dependencies:
+       pip install -r requirements.txt
+    2. Jalankan:
+       python app.py
+    3. Buka http://localhost:5000
+
+    Default admin:
+      username: 013579
+      password: admin123
+    """)
+with open(os.path.join(base, "README.md"), "w") as f:
+    f.write(readme)
+
+# Create zip
+zip_path = "/mnt/data/kurir_app.zip"
+with zipfile.ZipFile(zip_path, "w", zipfile.ZIP_DEFLATED) as z:
+    for root, dirs, files in os.walk(base):
+        for file in files:
+            filepath = os.path.join(root, file)
+            arcname = os.path.relpath(filepath, os.path.join(base, ".."))
+            z.write(filepath, arcname)
+
+zip_path
+
